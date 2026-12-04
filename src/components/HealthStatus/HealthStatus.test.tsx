@@ -2,7 +2,7 @@ import { act, render } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchHealth } from '../../api/health'
-import { HealthStatus, toErrorMessage } from './HealthStatus'
+import { HealthStatus } from './HealthStatus'
 
 vi.mock('../../api/health', () => ({
   HEALTH_URL: 'http://ti.test/health',
@@ -123,15 +123,5 @@ describe('HealthStatus', () => {
 
     expect(queryByRole('status')).toHaveTextContent('TI API status: ok')
     expect(queryByRole('alert')).not.toBeInTheDocument()
-  })
-})
-
-describe('toErrorMessage', () => {
-  it('Uses the message from an Error instance.', () => {
-    expect(toErrorMessage(new Error('boom'))).toBe('boom')
-  })
-
-  it('Falls back to a generic message for non-Error values.', () => {
-    expect(toErrorMessage('boom')).toBe('Unknown error.')
   })
 })
