@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react'
 import { fetchHealth, HEALTH_URL } from '../../api/health'
+import { toErrorMessage } from '../../utils/toErrorMessage'
 
 type HealthState =
   | { kind: 'loading' }
   | { kind: 'ok'; status: string }
   | { kind: 'error'; message: string }
-
-export const toErrorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : 'Unknown error.'
 
 export function HealthStatus() {
   const [state, setState] = useState<HealthState>({ kind: 'loading' })
