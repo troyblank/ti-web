@@ -16,7 +16,7 @@ This app talks to the [`ti`](https://github.com/troyblank/ti) API. See [`PLAN.md
 3. copy `.env.example` to `.env` and set the variables below
 4. run `yarn start`
 
-Open `http://localhost:5173`. The home page lists your projects, with an **Add project** button that opens the new project form (`/projects/new`). Click a project to open its page (`/projects/<id>`), where you can upload PDFs and see the ones already uploaded, with their page counts and sizes. Every page also shows the result of calling the API's `/health` endpoint.
+Open `http://localhost:5173`. The home page lists your projects, with an **Add project** button that opens the new project form (`/projects/new`). Click a project to open its page (`/projects/<id>`), where you can upload PDFs and see the ones already uploaded, with their page counts and sizes. Each PDF has a **Delete** button that asks to confirm first, then removes it from the project. Every page also shows the result of calling the API's `/health` endpoint.
 
 Pages use real URLs (via React Router), so a static host must serve `index.html` for unknown paths, or opening `/projects/new` directly will 404. Vite's dev server already does this.
 
@@ -55,7 +55,7 @@ src/
     health.ts           # fetchHealth() → GET {TI_API_URL}/health
     request.ts          # requestJson(): shared fetch, timeout and error handling
     projects.ts         # listProjects() / getProject() / createProject() → {TI_API_URL}/api/projects
-    documents.ts        # listDocuments() / uploadDocument() → a project's /documents
+    documents.ts        # listDocuments() / uploadDocument() / deleteDocument() → a project's /documents
   pages/
     ProjectsPage/       # home: project list and the Add project button
     NewProjectPage/     # /projects/new: the create project form
@@ -65,7 +65,7 @@ src/
     CreateProjectForm/  # form to create a project
     ProjectList/        # loads and shows the projects
     UploadDocumentForm/ # picks and uploads a PDF into a project
-    DocumentList/       # loads and shows a project's PDFs
+    DocumentList/       # loads and shows a project's PDFs, with delete
     HealthStatus/       # displays the API health result
   lib/
     utils.ts            # shadcn's cn() class helper

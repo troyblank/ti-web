@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { listDocuments, uploadDocument } from './documents'
+import { deleteDocument, listDocuments, uploadDocument } from './documents'
 import { PROJECTS_URL } from './projects'
 
 const jsonResponse = (body: unknown, status = 200): Response =>
@@ -143,5 +143,64 @@ describe('uploadDocument', () => {
     await uploadDocument(PROJECT_ID, pdf())
 
     expect(timeout).toHaveBeenCalledWith(300000)
+  })
+})
+
+describe('deleteDocument', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('Asks the TI API to delete that document from that project.', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await deleteDocument(PROJECT_ID, document.id)
+
+    expect(fetchMock).toHaveBeenCalledWith(`${DOCUMENTS_URL}/${document.id}`, {
+      method: 'DELETE',
+      signal: expect.any(AbortSignal),
+    })
+  })
+
+  it('Resolves with nothing when the API answers with no content.', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(null, { status: 204 }))))
+
+    await expect(deleteDocument(PROJECT_ID, document.id)).resolves.toBeUndefined()
+  })
+
+  it('Keeps an unusual id from changing the path it is sent to.', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await deleteDocument(PROJECT_ID, '../x')
+
+    expect(fetchMock.mock.calls[0][0]).toBe(`${DOCUMENTS_URL}/..%2Fx`)
+  })
+
+  it('Treats a document the API cannot find as already deleted.', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse({ error: 'Not Found' }, 404))))
+
+    await expect(deleteDocument(PROJECT_ID, document.id)).resolves.toBeUndefined()
+  })
+
+  it('Does not report a delete as done when the answer is a success other than no content.', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('<html></html>', { status: 200 }))))
+
+    await expect(deleteDocument(PROJECT_ID, document.id)).rejects.toThrow(
+      `${DOCUMENTS_URL}/${document.id} did not confirm the delete. Check VITE_TI_API_URL.`,
+    )
+  })
+
+  it('Explains any other failure status from the API.', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse({ error: 'Internal Server Error' }, 500))))
+
+    await expect(deleteDocument(PROJECT_ID, document.id)).rejects.toThrow('TI API responded with HTTP 500.')
+  })
+
+  it('Says the TI API could not be reached when the request fails.', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
+
+    await expect(deleteDocument(PROJECT_ID, document.id)).rejects.toThrow('Could not reach the TI API (Failed to fetch).')
   })
 })
