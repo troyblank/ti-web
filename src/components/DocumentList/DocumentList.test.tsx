@@ -1,14 +1,16 @@
-import { act, fireEvent, render } from '@testing-library/react'
+import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { listDocuments, type ProjectDocument } from '@/api/documents'
+import { deleteDocument, listDocuments, type ProjectDocument } from '@/api/documents'
 import { DocumentList } from './DocumentList'
 
 vi.mock('@/api/documents', () => ({
   listDocuments: vi.fn(),
+  deleteDocument: vi.fn(),
 }))
 
 const mockListDocuments = vi.mocked(listDocuments)
+const mockDeleteDocument = vi.mocked(deleteDocument)
 
 const rulebook: ProjectDocument = {
   id: '2f1c0e4a-7b3d-4e1a-9c2b-6d8e4f0a1b23',
@@ -41,6 +43,7 @@ const deferred = <T,>() => {
 describe('DocumentList', () => {
   beforeEach(() => {
     mockListDocuments.mockReset()
+    mockDeleteDocument.mockReset()
   })
 
   it('Tells the user the PDFs are loading while it waits for the API.', () => {
@@ -206,5 +209,180 @@ describe('DocumentList', () => {
     })
 
     expect(queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  describe('deleting a PDF', () => {
+    it('Asks before deleting, and does not call the API yet.', async () => {
+      mockListDocuments.mockResolvedValue([rulebook])
+
+      const { findByRole, getByRole } = render(<DocumentList projectId="p1" />)
+
+      fireEvent.click(await findByRole('button', { name: 'Delete Rulebook.pdf' }))
+
+      expect(getByRole('status')).toHaveTextContent('Delete Rulebook.pdf from this project? This cannot be undone.')
+      expect(mockDeleteDocument).not.toHaveBeenCalled()
+    })
+
+    it('Keeps the PDF when the user cancels.', async () => {
+      mockListDocuments.mockResolvedValue([rulebook])
+
+      const { findByRole, getByRole, queryByRole } = render(<DocumentList projectId="p1" />)
+
+      fireEvent.click(await findByRole('button', { name: 'Delete Rulebook.pdf' }))
+      fireEvent.click(getByRole('button', { name: 'Cancel' }))
+
+      expect(queryByRole('button', { name: 'Yes, delete' })).not.toBeInTheDocument()
+      expect(getByRole('button', { name: 'Delete Rulebook.pdf' })).toBeInTheDocument()
+      expect(mockDeleteDocument).not.toHaveBeenCalled()
+    })
+
+    it('Deletes the PDF from its project and removes it from the list once confirmed.', async () => {
+      mockListDocuments.mockResolvedValue([rulebook, errata])
+      mockDeleteDocument.mockResolvedValue()
+
+      const { findByRole, getByRole, getAllByRole, queryByText } = render(<DocumentList projectId="p1" />)
+
+      fireEvent.click(await findByRole('button', { name: 'Delete Rulebook.pdf' }))
+      fireEvent.click(getByRole('button', { name: 'Yes, delete' }))
+
+      await waitFor(() => {
+        expect(queryByText('Rulebook.pdf')).not.toBeInTheDocument()
+      })
+      expect(mockDeleteDocument).toHaveBeenCalledWith('p1', rulebook.id, expect.any(AbortSignal))
+      expect(getAllByRole('listitem')).toHaveLength(1)
+      expect(mockListDocuments).toHaveBeenCalledTimes(1)
+    })
+
+    it('Invites the user to upload again once the last PDF is deleted.', async () => {
+      mockListDocuments.mockResolvedValue([rulebook])
+      mockDeleteDocument.mockResolvedValue()
+
+      const { findByRole, getByRole, findByText } = render(<DocumentList projectId="p1" />)
+
+      fireEvent.click(await findByRole('button', { name: 'Delete Rulebook.pdf' }))
+      fireEvent.click(getByRole('button', { name: 'Yes, delete' }))
+
+      expect(await findByText('No PDFs uploaded yet. Upload one to get started.')).toBeInTheDocument()
+    })
+
+    it('Shows that it is deleting, and cannot be pressed again, while the API works.', async () => {
+      const pending = deferred<void>()
+      mockListDocuments.mockResolvedValue([rulebook])
+      mockDeleteDocument.mockReturnValue(pending.promise)
+
+      const { findByRole, getByRole } = render(<DocumentList projectId="p1" />)
+
+      fireEvent.click(await findByRole('button', { name: 'Delete Rulebook.pdf' }))
+      fireEvent.click(getByRole('button', { name: 'Yes, delete' }))
+
+      expect(getByRole('button', { name: 'Deleting…' })).toBeDisabled()
+      expect(getByRole('button', { name: 'Cancel' })).toBeDisabled()
+
+      await act(async () => {
+        pending.resolve()
+        await pending.promise
+      })
+    })
+
+    it('Moves focus to Cancel when asking to confirm, so the keyboard user is not left behind.', async () => {
+      mockListDocuments.mockResolvedValue([rulebook])
+
+      const { findByRole, getByRole } = render(<DocumentList projectId="p1" />)
+
+      fireEvent.click(await findByRole('button', { name: 'Delete Rulebook.pdf' }))
+
+      expect(getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    })
+
+    it('Puts focus back on Delete when the user cancels.', async () => {
+      mockListDocuments.mockResolvedValue([rulebook])
+
+      const { findByRole, getByRole } = render(<DocumentList projectId="p1" />)
+
+      fireEvent.click(await findByRole('button', { name: 'Delete Rulebook.pdf' }))
+      fireEvent.click(getByRole('button', { name: 'Cancel' }))
+
+      expect(getByRole('button', { name: 'Delete Rulebook.pdf' })).toHaveFocus()
+    })
+
+    it('Puts focus back on Delete when the delete fails.', async () => {
+      mockListDocuments.mockResolvedValue([rulebook])
+      mockDeleteDocument.mockRejectedValue(new Error('TI API responded with HTTP 500.'))
+
+      const { findByRole, getByRole } = render(<DocumentList projectId="p1" />)
+
+      fireEvent.click(await findByRole('button', { name: 'Delete Rulebook.pdf' }))
+      fireEvent.click(getByRole('button', { name: 'Yes, delete' }))
+      await findByRole('alert')
+
+      expect(getByRole('button', { name: 'Delete Rulebook.pdf' })).toHaveFocus()
+    })
+
+    it('Keeps the PDF and says why when it cannot be deleted.', async () => {
+      mockListDocuments.mockResolvedValue([rulebook, errata])
+      mockDeleteDocument.mockRejectedValue(new Error('TI API responded with HTTP 500.'))
+
+      const { findByRole, getByRole, getAllByRole, queryByRole } = render(<DocumentList projectId="p1" />)
+
+      fireEvent.click(await findByRole('button', { name: 'Delete Rulebook.pdf' }))
+      fireEvent.click(getByRole('button', { name: 'Yes, delete' }))
+
+      expect(await findByRole('alert')).toHaveTextContent('Could not delete the PDF')
+      expect(getByRole('alert')).toHaveTextContent('TI API responded with HTTP 500.')
+      expect(getAllByRole('listitem')).toHaveLength(2)
+      expect(queryByRole('button', { name: 'Yes, delete' })).not.toBeInTheDocument()
+    })
+
+    it('Clears the error when the user tries to delete again.', async () => {
+      mockListDocuments.mockResolvedValue([rulebook])
+      mockDeleteDocument.mockRejectedValueOnce(new Error('TI API responded with HTTP 500.'))
+
+      const { findByRole, getByRole, queryByRole } = render(<DocumentList projectId="p1" />)
+
+      fireEvent.click(await findByRole('button', { name: 'Delete Rulebook.pdf' }))
+      fireEvent.click(getByRole('button', { name: 'Yes, delete' }))
+      await findByRole('alert')
+      fireEvent.click(getByRole('button', { name: 'Delete Rulebook.pdf' }))
+
+      expect(queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('Ignores the answer to a delete when the user has left the page.', async () => {
+      const pending = deferred<void>()
+      mockListDocuments.mockResolvedValue([rulebook])
+      mockDeleteDocument.mockReturnValue(pending.promise)
+
+      const { findByRole, getByRole, unmount } = render(<DocumentList projectId="p1" />)
+
+      fireEvent.click(await findByRole('button', { name: 'Delete Rulebook.pdf' }))
+      fireEvent.click(getByRole('button', { name: 'Yes, delete' }))
+
+      const signal = mockDeleteDocument.mock.calls[0][2]
+
+      unmount()
+      expect(signal?.aborted).toBe(true)
+
+      await act(async () => {
+        pending.resolve()
+        await pending.promise
+      })
+    })
+
+    it('Ignores a failure that arrives after the user has left the page.', async () => {
+      const pending = deferred<void>()
+      mockListDocuments.mockResolvedValue([rulebook])
+      mockDeleteDocument.mockReturnValue(pending.promise)
+
+      const { findByRole, getByRole, unmount } = render(<DocumentList projectId="p1" />)
+
+      fireEvent.click(await findByRole('button', { name: 'Delete Rulebook.pdf' }))
+      fireEvent.click(getByRole('button', { name: 'Yes, delete' }))
+      unmount()
+
+      await act(async () => {
+        pending.reject(new Error('too late'))
+        await pending.promise.catch(() => undefined)
+      })
+    })
   })
 })

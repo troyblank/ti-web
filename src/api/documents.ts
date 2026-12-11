@@ -1,5 +1,5 @@
 import { PROJECTS_URL } from './projects'
-import { requestJson } from './request'
+import { ApiStatusError, requestJson, requestNoContent } from './request'
 
 // A PDF stored in a project, as the API describes it.
 export type ProjectDocument = {
@@ -72,4 +72,23 @@ export const uploadDocument = (projectId: string, file: File, signal?: AbortSign
       },
     },
   )
+}
+
+// A document that is already gone counts as deleted: the PDF is not there, which is what was asked for.
+export const deleteDocument = async (projectId: string, documentId: string, signal?: AbortSignal): Promise<void> => {
+  const url = `${documentsUrl(projectId)}/${encodeURIComponent(documentId)}`
+
+  try {
+    await requestNoContent(
+      url,
+      { method: 'DELETE' },
+      {
+        timeoutMs: DOCUMENTS_TIMEOUT_MS,
+        signal,
+        invalidMessage: `${url} did not confirm the delete. Check VITE_TI_API_URL.`,
+      },
+    )
+  } catch (error) {
+    if (!(error instanceof ApiStatusError && error.status === 404)) throw error
+  }
 }
